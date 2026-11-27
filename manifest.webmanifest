@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "Alphabet Arcade",
+  "short_name": "Alphabet",
+  "description": "Hear and spell short-vowel words, offline after setup.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#13182a",
+  "theme_color": "#13182a",
+  "icons": [
+    {"src":"icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"}
+  ]
+}
