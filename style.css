@@ -13,7 +13,7 @@ button,input,select{font:inherit;color:inherit}
 button,input:not([type=checkbox]),select{min-height:47px;border:1px solid var(--border);border-radius:14px;background:var(--bg);padding:9px 11px}
 button{cursor:pointer;font-weight:700;touch-action:manipulation;overflow-wrap:anywhere}
 button.primary,button[aria-pressed=true]{background:var(--blue);border-color:#8988f5}button:disabled{opacity:.6;cursor:default}
-input:focus-visible,button:focus-visible,select:focus-visible{outline:3px solid #87b9ff;outline-offset:2px}
+input:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #87b9ff;outline-offset:2px}
 input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:var(--blue)}
 #count{width:5.7rem}#nickname,#answer,#boardRules{width:100%}
 #answer{font-size:1.55rem;text-align:center;letter-spacing:.15em}
@@ -22,3 +22,9 @@ input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:var(--blue)}
 .statline{font-variant-numeric:tabular-nums}
 ol{list-style:none;padding:0;margin:0;display:grid;gap:8px}li{padding:10px 12px;border-radius:13px;background:var(--bg);overflow-wrap:anywhere}li strong{display:block}
 footer{margin-top:15px}
+/* Sound check sits below Start Round, collapsed, so it never covers gameplay controls */
+.soundcheck{margin-top:6px;color:var(--muted);font-size:.9rem}
+.soundcheck summary{cursor:pointer;padding:8px 2px;list-style-position:inside}
+.soundcheck[open]{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:6px 12px 12px}
+.soundcheck .stack{gap:8px;margin-top:6px}
+.soundcheck button{min-height:42px;font-size:.95rem}
