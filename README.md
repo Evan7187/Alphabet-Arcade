@@ -1,3 +1,15 @@
+# Alphabet Arcade v1.1
+
+Changes from v1: word audio now plays through Web Audio (unlocked on each tap) instead of an
+HTML audio element, which is what iPad Safari was blocking. Clips are re-encoded as 44.1 kHz MP3.
+If a clip still cannot play, the iPad's built-in voice says the word and a yellow note explains why.
+A Test Sound button is on the setup screen. The offline cache is bumped to v1.1.0 and an installed
+copy reloads itself into the new version the first time it opens online.
+
+Upload every file and folder here to the Alphabet Arcade GitHub Pages repository, replacing the old
+ones (including the whole audio/ folder). Footer should read "Offline ready | Alphabet Arcade v1.1".
+
+
 # Alphabet Arcade v1
 
 A standalone, installable spelling game for GitHub Pages. No account, server, microphone, or Internet connection is required to play once the offline setup is complete. There are 111 short-vowel CVC prompts, each with a bundled spoken clip and a picture clue made from device emoji/pictograms. Audio is synthesized US English. Picture clues may look slightly different on different devices; the audio is the authoritative prompt.
@@ -25,16 +37,6 @@ Opening the extracted `index.html` directly is not the installed or offline-read
 
 Visual in this file was generated with Microsoft Copilot. This credit applies to the app icon; the word clues use the device's emoji/pictogram font. Spoken clips were synthesized using Kokoro ONNX.
 
-# Alphabet Arcade v1.1
-
-Changes from v1: word audio now plays through Web Audio (unlocked on each tap) instead of an
-HTML audio element, which is what iPad Safari was blocking. Clips are re-encoded as 44.1 kHz MP3.
-If a clip still cannot play, the iPad's built-in voice says the word and a yellow note explains why.
-A Test Sound button is on the setup screen. The offline cache is bumped to v1.1.0 and an installed
-copy reloads itself into the new version the first time it opens online.
-
-Upload every file and folder here to the Alphabet Arcade GitHub Pages repository, replacing the old
-ones (including the whole audio/ folder). Footer should read "Offline ready | Alphabet Arcade v1.1".
 
 Credits: Visual in this file was generated with Microsoft Copilot (app icon). Word clues use device
 emoji. Spoken clips were synthesized with Kokoro (US English).
