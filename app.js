@@ -1,8 +1,8 @@
 'use strict';
-/* Alphabet Arcade app.js  v1.2
+/* Alphabet Arcade app.js  v1.3
    Works on iPhone/iPad (Safari, Chrome, Edge), Android (Chrome, Samsung Internet, Firefox),
    and desktop browsers. After uploading, change VERSION in sw.js so installed copies update. */
-const APP_VERSION = 'v1.2';
+const APP_VERSION = 'v1.3';
 const $ = id => document.getElementById(id);
 const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const MODES = {type:'Type the Word', pick:'Pick the Spelling'};
