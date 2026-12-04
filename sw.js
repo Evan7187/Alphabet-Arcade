@@ -1,6 +1,6 @@
 /* Alphabet Arcade service worker. Bump VERSION whenever any app file or media changes. */
 importScripts('./words.js');
-const VERSION = 'v1.3.0';
+const VERSION = 'v1.4.0';
 const CACHE = 'alphabet-arcade-' + VERSION;
 const SCOPE = self.registration.scope;
 const ASSETS = ['./','index.html','style.css','app.js','words.js','manifest.webmanifest',
