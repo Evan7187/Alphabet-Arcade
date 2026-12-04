@@ -10,9 +10,9 @@
 <title>Alphabet Arcade</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="stylesheet" href="style.css?v=1.1.0">
-<script src="words.js?v=1.1.0" defer></script>
-<script src="app.js?v=1.1.0" defer></script>
+<link rel="stylesheet" href="style.css?v=1.3.0">
+<script src="words.js?v=1.3.0" defer></script>
+<script src="app.js?v=1.3.0" defer></script>
 </head>
 <body>
 <main>
@@ -32,13 +32,16 @@
     <label class="row">Pause timer on wrong answers <input id="pause" type="checkbox" checked></label>
     <small>Words are shuffled without repeats. Rounds of 10 or more words count toward the leaderboard.</small>
   </div>
-  <div class="card stack">
-    <button id="soundTest" type="button">&#128266; Test Sound</button>
-    <p id="soundResult" class="status minor" role="status" hidden></p>
-  </div>
   <p id="setupStatus" class="status" role="status" hidden></p>
   <button id="start" type="button" class="primary">Start Round</button>
   <p id="storageStatus" class="status minor" role="status">Scores stay on this device.</p>
+  <details class="soundcheck">
+    <summary>Sound check</summary>
+    <div class="stack">
+      <button id="soundTest" type="button">&#128266; Test Sound</button>
+      <p id="soundResult" class="status minor" role="status" hidden></p>
+    </div>
+  </details>
 </section>
 <section id="game" class="stack" hidden>
   <header class="row"><h2 id="roundTitle" tabindex="-1">Alphabet Arcade</h2><button id="exit" type="button">End round</button></header>
