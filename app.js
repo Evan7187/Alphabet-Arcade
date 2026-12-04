@@ -1,9 +1,16 @@
 'use strict';
-const APP_VERSION = 'v1.1';
+/* Alphabet Arcade app.js  v1.2
+   Works on iPhone/iPad (Safari, Chrome, Edge), Android (Chrome, Samsung Internet, Firefox),
+   and desktop browsers. After uploading, change VERSION in sw.js so installed copies update. */
+const APP_VERSION = 'v1.2';
 const $ = id => document.getElementById(id);
+const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const MODES = {type:'Type the Word', pick:'Pick the Spelling'};
+const POOLS = ['all','a','e','i','o','u'];
 const MIN_RANK = 10;
 const KEY = 'alphabet-arcade-v1:' + new URL('./', location.href).pathname + ':';
+const IS_APPLE_MOBILE = /iP(hone|ad|od)/.test(navigator.userAgent) ||
+  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const memory = new Map();
 let storageOK = true;
 let mode = 'type', pool = 'all', match = null, boardMode = 'type', returnTo = 'setup', frame = 0;
@@ -11,36 +18,62 @@ const on = (id, name, fn) => $(id).addEventListener(name, fn);
 function note(id, text) { const el = $(id); el.textContent = text; el.hidden = !text; }
 
 /* ---------- Sound ----------
-   iPad Safari is strict about audio: it must be unlocked inside a tap, and
-   media-element playback through an offline service worker is unreliable.
-   Recorded clips are therefore fetched as data and played with Web Audio.
-   If a clip cannot be decoded, the device's built-in voice says the word. */
+   Recorded clips are fetched as data and played with Web Audio, which is unlocked inside
+   every tap that can make sound (required by iPhone, iPad, and Android browsers).
+   iPhone silent mode: newer iOS uses navigator.audioSession = 'playback'; older iOS gets a
+   silent looping media track that keeps the page in "media playback" so the words are heard.
+   If a clip cannot play, the device's built-in voice says the word. */
 const Sound = (() => {
   const AC = window.AudioContext || window.webkitAudioContext;
-  let ctx = null, source = null, token = 0, lastError = '';
+  let ctx = null, source = null, token = 0, lastError = '', keepAlive = null, primed = false;
   const buffers = new Map(), pending = new Map();
+  const hasSession = !!(navigator.audioSession && 'type' in navigator.audioSession);
 
-  function unlock() {               // call synchronously from every tap that may play sound
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  function silentWavUrl() {                 // 0.25 s of silence, built in code (no extra file)
+    const rate = 8000, n = rate / 4, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+    const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    str(0,'RIFF'); v.setUint32(4,36 + n,true); str(8,'WAVE'); str(12,'fmt ');
+    v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+    v.setUint32(24,rate,true); v.setUint32(28,rate,true); v.setUint16(32,1,true); v.setUint16(34,8,true);
+    str(36,'data'); v.setUint32(40,n,true);
+    for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+    return URL.createObjectURL(new Blob([buf], {type:'audio/wav'}));
+  }
+  function startKeepAlive() {               // older iPhone/iPad only, when audioSession is missing
+    if (!IS_APPLE_MOBILE || hasSession || document.hidden) return;
+    try {
+      if (!keepAlive) {
+        keepAlive = document.createElement('audio');
+        keepAlive.setAttribute('playsinline', ''); keepAlive.setAttribute('x-webkit-airplay', 'deny');
+        keepAlive.preload = 'auto'; keepAlive.loop = true; keepAlive.src = silentWavUrl();
+      }
+      if (keepAlive.paused) { const p = keepAlive.play(); if (p && p.catch) p.catch(() => {}); }
+    } catch {}
+  }
+  function unlock() {                       // call synchronously from every tap that may play sound
+    try { if (hasSession) navigator.audioSession.type = 'playback'; } catch {}
+    startKeepAlive();
     if (AC) {
       try {
-        if (!ctx) ctx = new AC();
-        if (ctx.state !== 'running') ctx.resume().catch(() => {});
+        if (!ctx) { try { ctx = new AC({latencyHint:'interactive'}); } catch { ctx = new AC(); } }
+        if (ctx.state !== 'running') { const r = ctx.resume(); if (r && r.catch) r.catch(() => {}); }
         const silent = ctx.createBufferSource();
         silent.buffer = ctx.createBuffer(1, 1, 22050);
         silent.connect(ctx.destination); silent.start(0);
       } catch (e) { lastError = 'Audio engine: ' + e.message; }
     }
-    if ('speechSynthesis' in window && !unlock.spoke) {   // primes the device voice for fallback use
-      try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); unlock.spoke = true; } catch {}
+    if ('speechSynthesis' in window && !primed) {         // prepares the device voice for fallback use
+      try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); primed = true; } catch {}
     }
   }
-  function decode(data) {
+  function decode(data) {                   // supports both promise and callback (older Safari) forms
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('decode timed out')), 5000);
+      const timer = setTimeout(() => reject(new Error('decode timed out')), 6000);
       const done = f => v => { clearTimeout(timer); f(v); };
-      const p = ctx.decodeAudioData(data, done(resolve), done(e => reject(e || new Error('decode failed'))));
-      if (p && p.catch) p.catch(() => {});
+      try {
+        const p = ctx.decodeAudioData(data, done(resolve), done(e => reject(e || new Error('decode failed'))));
+        if (p && p.catch) p.catch(() => {});
+      } catch (e) { clearTimeout(timer); reject(e); }
     });
   }
   function load(word) {
@@ -62,20 +95,24 @@ const Sound = (() => {
   }
   function speak(word) {
     if (!('speechSynthesis' in window)) return false;
-    const u = new SpeechSynthesisUtterance(word);
-    u.lang = 'en-US'; u.rate = 0.8;
-    const v = speechSynthesis.getVoices().find(x => /^en[-_]US/i.test(x.lang) && x.localService);
-    if (v) u.voice = v;
-    speechSynthesis.cancel(); speechSynthesis.speak(u);
-    return true;
+    try {
+      const u = new SpeechSynthesisUtterance(word);
+      u.lang = 'en-US'; u.rate = 0.8;
+      const voices = speechSynthesis.getVoices();
+      const v = voices.find(x => /^en[-_]US/i.test(x.lang) && x.localService) || voices.find(x => /^en[-_]US/i.test(x.lang));
+      if (v) u.voice = v;
+      speechSynthesis.cancel(); speechSynthesis.speak(u);
+      return true;
+    } catch { return false; }
   }
-  async function play(word) {      // resolves to 'clip', 'voice', 'none', or 'stale'
+  async function play(word) {               // resolves to 'clip', 'voice', 'none', or 'stale'
     stop(); const mine = token;
     if (ctx) {
       try {
         if (ctx.state !== 'running') await ctx.resume();
         const buf = await load(word);
         if (mine !== token) return 'stale';
+        if (ctx.state !== 'running') await ctx.resume();
         if (ctx.state !== 'running') throw new Error('audio engine is ' + ctx.state);
         source = ctx.createBufferSource(); source.buffer = buf;
         source.connect(ctx.destination); source.start(0);
@@ -86,14 +123,22 @@ const Sound = (() => {
     return speak(word) ? 'voice' : 'none';
   }
   function preload(words) { if (ctx) words.forEach(w => load(w).catch(() => {})); }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); });
-  return {unlock, play, stop, preload, get lastError() { return lastError; }, get state() { return ctx ? ctx.state : 'none'; }};
+  function wake() {
+    if (ctx && ctx.state !== 'running') { const r = ctx.resume(); if (r && r.catch) r.catch(() => {}); }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (keepAlive) keepAlive.pause(); }
+    else wake();
+  });
+  window.addEventListener('pageshow', wake);
+  if ('speechSynthesis' in window) { try { speechSynthesis.getVoices(); } catch {} }   // Android loads voices lazily
+  return {unlock, play, stop, preload, get lastError() { return lastError; }};
 })();
 
 function soundMessage(result) {
   if (result === 'clip' || result === 'stale') return '';
-  if (result === 'voice') return 'Using the iPad voice. Recorded clip problem: ' + Sound.lastError;
-  return 'No sound available: ' + Sound.lastError + '. Check volume and Bluetooth.';
+  if (result === 'voice') return 'Using the device voice. Recorded clip problem: ' + Sound.lastError;
+  return 'No sound available: ' + Sound.lastError + '. Check the volume and Bluetooth.';
 }
 async function sayCurrent() {
   if (!match) return;
@@ -104,9 +149,58 @@ on('soundTest', 'click', async () => {
   Sound.unlock();
   note('soundResult', 'Playing "cat"...');
   const result = await Sound.play('cat');
-  note('soundResult', result === 'clip' ? 'Recorded clip played. You should have heard "cat". If not, turn up the iPad volume and check Bluetooth.'
+  note('soundResult', result === 'clip'
+    ? 'Recorded clip played. You should have heard "cat". If not, turn up the device volume and check Bluetooth.'
+      + (IS_APPLE_MOBILE ? ' On iPhone, also check the silent switch.' : '')
     : soundMessage(result));
 });
+
+/* ---------- Pictures ----------
+   Older Android phones and some computers lack newer emoji and show blank boxes.
+   Each emoji is tested once; unsupported ones are dropped, and if none remain the
+   game shows a speaker so the player listens instead of seeing a blank box. */
+const pictureCheck = (() => {
+  const cache = new Map();
+  let canvas = null, c = null;
+  try {
+    canvas = document.createElement('canvas'); canvas.width = canvas.height = 32;
+    c = canvas.getContext('2d', {willReadFrequently:true});
+  } catch {}
+  const isEmoji = s => { const cp = s.codePointAt(0); return cp >= 0x1F000 || (cp >= 0x2600 && cp <= 0x27BF) || cp === 0x2B06; };
+  function draws(s) {
+    if (!c || !isEmoji(s)) return true;
+    if (cache.has(s)) return cache.get(s);
+    let ok = true;
+    try {
+      c.clearRect(0, 0, 32, 32);
+      c.textBaseline = 'top'; c.fillStyle = '#000';
+      c.font = '28px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji","Android Emoji",sans-serif';
+      c.fillText(s, 0, 0);
+      const d = c.getImageData(0, 0, 32, 32).data;
+      ok = false;
+      for (let i = 0; i < d.length; i += 4) {       // a real emoji has colour; a blank box is black/grey
+        if (d[i + 3] > 40 && (Math.abs(d[i] - d[i + 1]) > 20 || Math.abs(d[i + 1] - d[i + 2]) > 20)) { ok = true; break; }
+      }
+    } catch { ok = true; }                           // if testing is blocked, assume it draws
+    cache.set(s, ok); return ok;
+  }
+  function split(text) {
+    if (window.Intl && Intl.Segmenter) return [...new Intl.Segmenter('en', {granularity:'grapheme'}).segment(text)].map(x => x.segment);
+    return text.match(/(?:\p{Extended_Pictographic}(?:\uFE0F)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F)?)*)|./gsu) || [];
+  }
+  // Safety check: if even a 2010-era emoji tests as missing, canvas reading is blocked or
+  // altered on this browser, so trust the device and show every picture as written.
+  let reliable = null;
+  const canTest = () => {
+    if (reliable === null) { reliable = draws('\u{1F600}'); if (!reliable) cache.clear(); }
+    return reliable;
+  };
+  return text => {
+    if (!canTest()) return text;
+    const kept = split(text).filter(g => g.trim() && draws(g));
+    return kept.length ? kept.join('') : '\u{1F50A}';
+  };
+})();
 
 /* ---------- Storage ---------- */
 function save(key, value) {
@@ -116,16 +210,19 @@ function save(key, value) {
   return storageOK;
 }
 function read(key, fallback) {
-  try { const raw = memory.get(key) ?? localStorage.getItem(KEY + key); return raw === null ? fallback : JSON.parse(raw); }
-  catch { return fallback; }
+  try {
+    const raw = memory.has(key) ? memory.get(key) : localStorage.getItem(KEY + key);
+    return raw === null || raw === undefined ? fallback : JSON.parse(raw);
+  } catch { return fallback; }
 }
 
 /* ---------- Setup ---------- */
 function show(id, focus) {
   for (const s of ['setup','game','results','leaderboard']) $(s).hidden = s !== id;
-  if (focus) $(focus).focus({preventScroll:true});
+  if (focus) { try { $(focus).focus({preventScroll:true}); } catch { $(focus).focus(); } }
   window.scrollTo(0, 0);
 }
+function focusQuiet(el) { if (!el) return; try { el.focus({preventScroll:true}); } catch { el.focus(); } }
 function pressGroup(id, data, selected) {
   for (const el of $(id).querySelectorAll('button')) el.setAttribute('aria-pressed', String(el.dataset[data] === selected));
 }
@@ -151,10 +248,14 @@ function choicesFor(word) {
   }
   return shuffle(used);
 }
+function readCount() {                     // number inputs behave differently across devices; parse the text
+  const t = String($('count').value).trim();
+  return /^\d+$/.test(t) ? Number(t) : NaN;
+}
 function updateSetup(adjust = false) {
   const count = $('count'), max = poolWords(pool).length;
   count.max = max;
-  if (adjust && count.valueAsNumber > max) count.value = max;
+  if (adjust && readCount() > max) count.value = max;
   $('limit').textContent = `1 to ${max} words available in this group.`;
   pressGroup('modeButtons', 'mode', mode); pressGroup('poolButtons', 'pool', pool);
 }
@@ -165,8 +266,8 @@ selectGroup('modeButtons', 'mode', v => { mode = v; updateSetup(); });
 selectGroup('poolButtons', 'pool', v => { pool = v; updateSetup(true); note('setupStatus', ''); });
 on('count', 'input', () => note('setupStatus', ''));
 const pref = read('settings', {}) || {};
-if (Object.hasOwn(MODES, pref.mode)) mode = pref.mode;
-if (['all','a','e','i','o','u'].includes(pref.pool)) pool = pref.pool;
+if (has(MODES, pref.mode)) mode = pref.mode;
+if (POOLS.includes(pref.pool)) pool = pref.pool;
 if (typeof pref.nickname === 'string') $('nickname').value = pref.nickname;
 if (Number.isInteger(pref.count) && pref.count > 0) $('count').value = pref.count;
 if (pref.retry === 'retry') $('retry').value = 'retry';
@@ -189,14 +290,14 @@ const pace = s => (s.ms / s.count / 1000).toFixed(2) + ' sec/question';
 /* ---------- Game ---------- */
 function begin() {
   Sound.unlock();
-  const count = $('count').valueAsNumber, options = poolWords(pool);
+  const count = readCount(), options = poolWords(pool);
   if (!Number.isInteger(count) || count < 1 || count > options.length) {
     show('setup', 'count'); note('setupStatus', `Enter a whole number from 1 to ${options.length}.`); return;
   }
   const settings = {mode, pool, count, retry:$('retry').value, pause:$('pause').checked, nickname:$('nickname').value.trim().slice(0, 24)};
   save('settings', settings);
-  match = {...settings, name:settings.nickname || 'Player', words:shuffle(options).slice(0, count), idx:0,
-    tries:0, first:0, recovered:0, missed:0, bank:0, started:null, phase:'answer', wrongChoice:null};
+  match = Object.assign({}, settings, {name:settings.nickname || 'Player', words:shuffle(options).slice(0, count), idx:0,
+    tries:0, first:0, recovered:0, missed:0, bank:0, started:null, phase:'answer', wrongChoice:null});
   $('roundTitle').textContent = MODES[mode];
   note('setupStatus', ''); show('game', 'roundTitle');
   nextPrompt(); cancelAnimationFrame(frame); runClock();
@@ -216,7 +317,7 @@ function setPhase(phase) {
 function nextPrompt() {
   const [word, picture] = match.words[match.idx];
   match.tries = 0; match.wrongChoice = null;
-  $('prompt').textContent = picture;
+  $('prompt').textContent = pictureCheck(picture);
   $('progress').textContent = `${match.idx + 1} / ${match.count}`;
   drawScore(); $('answer').value = '';
   $('typeForm').hidden = match.mode !== 'type'; $('choices').hidden = match.mode !== 'pick';
@@ -244,25 +345,25 @@ function answer(value) {
     if (match.retry === 'retry' && match.tries === 1) { fb.textContent = 'Not quite. Listen again or try once more.'; setPhase('retry'); }
     else { match.missed++; fb.textContent = `The correct spelling is ${word}.`; setPhase('next'); }
   }
-  drawTime(); $('continue').focus({preventScroll:true});
+  drawTime(); focusQuiet($('continue'));
 }
 on('start', 'click', begin); on('again', 'click', begin);
 on('hear', 'click', () => { Sound.unlock(); sayCurrent(); });
-on('typeForm', 'submit', e => { e.preventDefault(); answer($('answer').value); });
-selectGroup('choices', 'word', answer);
+on('typeForm', 'submit', e => { e.preventDefault(); Sound.unlock(); answer($('answer').value); });
+selectGroup('choices', 'word', v => { Sound.unlock(); answer(v); });
 on('continue', 'click', () => {
   if (!match) return;
   Sound.unlock();
   if (match.phase === 'retry') {
     $('answer').value = ''; $('feedback').textContent = ''; setPhase('answer'); resume();
-    if (match.mode === 'type') $('answer').focus({preventScroll:true});
-    else $('choices').querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+    if (match.mode === 'type') focusQuiet($('answer'));
+    else focusQuiet($('choices').querySelector('button:not(:disabled)'));
   } else if (match.phase === 'next') {
     if (match.idx + 1 === match.count) finish();
     else {
       match.idx++; nextPrompt();
-      if (match.mode === 'type') $('answer').focus({preventScroll:true});
-      else $('choices').querySelector('button')?.focus({preventScroll:true});
+      if (match.mode === 'type') focusQuiet($('answer'));
+      else focusQuiet($('choices').querySelector('button'));
     }
   }
 });
@@ -275,7 +376,7 @@ on('menu', 'click', () => show('setup', 'start'));
 /* ---------- Scores ---------- */
 function scores() {
   const list = read('scores', []);
-  return Array.isArray(list) ? list.filter(s => s && Object.hasOwn(MODES, s.mode) && ['all','a','e','i','o','u'].includes(s.pool) &&
+  return Array.isArray(list) ? list.filter(s => s && has(MODES, s.mode) && POOLS.includes(s.pool) &&
     ['hard','retry'].includes(s.retry) && typeof s.pause === 'boolean' && typeof s.name === 'string' &&
     Number.isInteger(s.count) && s.count >= MIN_RANK && Number.isInteger(s.first) && s.first >= 0 && s.first <= s.count &&
     Number.isFinite(s.ms) && s.ms >= 0 && Number.isFinite(s.date)) : [];
@@ -328,16 +429,26 @@ on('saveBoard', 'click', () => {
   const canvas = document.createElement('canvas'); canvas.width = 1000; canvas.height = 152 + list.length * 78;
   const c = canvas.getContext('2d'); if (!c) { note('boardMessage', 'Picture export is unavailable.'); return; }
   c.fillStyle = '#13182a'; c.fillRect(0, 0, canvas.width, canvas.height);
-  c.fillStyle = '#fafbff'; c.font = 'bold 34px system-ui'; c.fillText('Alphabet Arcade Leaderboard', 30, 52);
-  c.font = '22px system-ui'; c.fillText(`${MODES[boardMode]} | ${$('boardRules').selectedOptions[0].text}`, 30, 91, 940);
+  c.fillStyle = '#fafbff'; c.font = 'bold 34px system-ui, sans-serif'; c.fillText('Alphabet Arcade Leaderboard', 30, 52);
+  c.font = '22px system-ui, sans-serif'; c.fillText(`${MODES[boardMode]} | ${$('boardRules').selectedOptions[0].text}`, 30, 91, 940);
   list.forEach((s, i) => {
     const y = 114 + i * 78;
     c.fillStyle = '#202939'; c.fillRect(28, y, 944, 70);
-    c.fillStyle = '#fafbff'; c.font = 'bold 23px system-ui'; c.fillText(rowText(s, i), 42, y + 29, 912);
-    c.fillStyle = '#b1bbcc'; c.font = '19px system-ui'; c.fillText(detailsText(s), 42, y + 55, 912);
+    c.fillStyle = '#fafbff'; c.font = 'bold 23px system-ui, sans-serif'; c.fillText(rowText(s, i), 42, y + 29, 912);
+    c.fillStyle = '#b1bbcc'; c.font = '19px system-ui, sans-serif'; c.fillText(detailsText(s), 42, y + 55, 912);
   });
-  const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = 'alphabet-arcade-leaderboard.png';
-  document.body.append(a); a.click(); a.remove();
+  canvas.toBlob(async blob => {
+    if (!blob) { note('boardMessage', 'Picture export is unavailable.'); return; }
+    const name = 'alphabet-arcade-leaderboard.png';
+    try {                                   // phones: share sheet lets you Save Image to Photos
+      const file = new File([blob], name, {type:'image/png'});
+      if (navigator.canShare && navigator.canShare({files:[file]})) { await navigator.share({files:[file], title:'Alphabet Arcade Leaderboard'}); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    note('boardMessage', 'Leaderboard picture created. Check Downloads or the browser\u2019s download list.');
+  }, 'image/png');
 });
 
 /* ---------- Offline / updates ---------- */
@@ -347,7 +458,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   if (hadController) ready();
   let reloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadController && !reloaded) { reloaded = true; location.reload(); }   // switch an older install to this version
+    if (hadController && !reloaded && !match) { reloaded = true; location.reload(); }   // never interrupt a round
     else ready();
   });
   navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'})
