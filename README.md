@@ -1,3 +1,17 @@
+# Alphabet Arcade v1.3
+
+Changes from v1.2:
+- All 111 word clips re-recorded: slower speech, softer trimming so ending sounds (t, p, g) aren't cut off,
+  a short pause before each word so speakers and Bluetooth don't clip the first sound, and even volume.
+- Test Sound moved into a collapsed "Sound check" section below Start Round.
+
+Upload: replace index.html, style.css, app.js, sw.js, words.js, and the whole audio/ folder.
+Footer should read "Offline ready | Alphabet Arcade v1.3".
+
+Credits: Visual in this file was generated with Microsoft Copilot (app icon). Word clues use device emoji.
+Spoken clips were synthesized with Kokoro (af_heart, US English).
+
+
 # Alphabet Arcade v1.1
 
 Changes from v1: word audio now plays through Web Audio (unlocked on each tap) instead of an
