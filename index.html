@@ -10,9 +10,9 @@
 <title>Alphabet Arcade</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="stylesheet" href="style.css?v=1.3.0">
-<script src="words.js?v=1.3.0" defer></script>
-<script src="app.js?v=1.3.0" defer></script>
+<link rel="stylesheet" href="style.css?v=1.5.0">
+<script src="words.js?v=1.5.0" defer></script>
+<script src="app.js?v=1.5.0" defer></script>
 </head>
 <body>
 <main>
@@ -30,7 +30,9 @@
     <div><label class="row">Questions per round <input id="count" type="number" min="1" step="1" value="20" inputmode="numeric" required aria-describedby="limit"></label><small id="limit"></small></div>
     <label class="row">Wrong answer <select id="retry"><option value="hard">Hard Miss</option><option value="retry">Allow One Retry</option></select></label>
     <label class="row">Pause timer on wrong answers <input id="pause" type="checkbox" checked></label>
-    <small>Words are shuffled without repeats. Rounds of 10 or more words count toward the leaderboard.</small>
+          <label class="row">Pictures only (no sound)<input id="pictureOnly" type="checkbox"></label>
+      <small>Pictures only uses a smaller set with bundled illustrations.</small>
+      <small>Words are shuffled without repeats. Rounds of 10 or more words count toward the leaderboard.</small>
   </div>
   <p id="setupStatus" class="status" role="status" hidden></p>
   <button id="start" type="button" class="primary">Start Round</button>
@@ -66,6 +68,7 @@
   <header class="row"><h2 id="boardTitle" tabindex="-1">&#127942; Leaderboard</h2><button id="closeBoard" type="button">Close</button></header>
   <div class="grid" id="boardTabs" role="group" aria-label="Leaderboard mode"><button type="button" data-mode="type">Type the Word</button><button type="button" data-mode="pick">Pick the Spelling</button></div>
   <label>Rankings for <select id="boardRules"><option value="hard:1">Hard Miss / timer pauses</option><option value="hard:0">Hard Miss / timer keeps running</option><option value="retry:1">One Retry / timer pauses</option><option value="retry:0">One Retry / timer keeps running</option></select></label>
+    <label class="row">Pictures-only scores<input id="boardPictures" type="checkbox"></label>
   <small>All round lengths of 10 or more. Ranked by first-try accuracy, then fastest average time per question. Vowel groups are shown on each score.</small>
   <p id="emptyBoard" class="muted">No scores yet for these settings.</p><ol id="rankings" aria-label="Ranked scores"></ol>
   <button id="saveBoard" type="button" class="primary">&#128247; Save leaderboard as picture</button>
