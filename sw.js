@@ -1,16 +1,30 @@
 /* Alphabet Arcade service worker. Bump VERSION whenever any app file or media changes. */
 importScripts('./words.js');
-const VERSION = 'v1.4.0';
+const VERSION = 'v1.5.0';
 const CACHE = 'alphabet-arcade-' + VERSION;
 const SCOPE = self.registration.scope;
 const ASSETS = ['./','index.html','style.css','app.js','words.js','manifest.webmanifest',
   'icons/icon-180.png','icons/icon-192.png','icons/icon-512.png',
+  ...Object.values(PICTURES),
   ...WORDS.map(([word]) => 'audio/' + word + '.mp3')];
 const ASSET_URLS = new Set(ASSETS.map(a => new URL(a, SCOPE).href));
 
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(CACHE);
-  await cache.addAll(ASSETS.map(a => new Request(new URL(a, SCOPE), {cache:'reload'})));
+    const variants = await Promise.all(ASSETS.map(async path => {
+      const canonical = new URL(path, SCOPE);
+      const alternate = path.startsWith('audio/') ? path.replace(/^audio/, 'Audio') :
+        path.startsWith('icons/') ? path.replace(/^icons/, 'Icons') : '';
+      if (!alternate) return [new Request(canonical, {cache:'reload'})];
+      for (const candidate of [alternate,path]) {
+        const result = await fetch(new Request(new URL(candidate,SCOPE), {cache:'reload'}));
+        if (result.ok && !/text\/html/i.test(result.headers.get('content-type') || ''))
+          return [canonical, new URL(alternate,SCOPE), result];
+      }
+      throw new Error('Missing asset: ' + path);
+    }));
+    await Promise.all(variants.map(([a,b,r]) => r
+      ? Promise.all([cache.put(a,r.clone()),cache.put(b,r)]) : cache.add(a)));
   await self.skipWaiting();
 })()));
 
@@ -40,10 +54,13 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url); url.search = '';
   const isPage = request.mode === 'navigate' && url.href.startsWith(SCOPE);
-  if (!ASSET_URLS.has(url.href) && !isPage) return;
+  const alias = new URL(url.href);
+  if (alias.pathname.startsWith(new URL('Audio/',SCOPE).pathname)) alias.pathname = alias.pathname.replace(/\/Audio\//,'/audio/');
+  if (alias.pathname.startsWith(new URL('Icons/',SCOPE).pathname)) alias.pathname = alias.pathname.replace(/\/Icons\//,'/icons/');
+  if (!ASSET_URLS.has(alias.href) && !isPage) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const saved = await cache.match(ASSET_URLS.has(url.href) ? url.href : new URL('./', SCOPE).href);
+    const saved = await cache.match(ASSET_URLS.has(alias.href) ? alias.href : new URL('./', SCOPE).href);
     if (!saved) return fetch(request);
     const range = request.headers.get('Range');
     return range ? rangeResponse(range, saved) : saved;
