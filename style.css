@@ -28,3 +28,7 @@ footer{margin-top:15px}
 .soundcheck[open]{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:6px 12px 12px}
 .soundcheck .stack{gap:8px;margin-top:6px}
 .soundcheck button{min-height:42px;font-size:.95rem}
+
+#prompt img { display:block; width:112px; height:112px; object-fit:contain; padding:8px; }
+#choices button.correct-choice { opacity:1; background:#15703e; color:white; border:2px solid #93f0bd; }
+#choices button.miss-choice { opacity:1; background:#842d38; color:white; border:2px solid #ffb6bc!important; }
