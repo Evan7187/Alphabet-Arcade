@@ -1,13 +1,14 @@
 'use strict';
-/* Alphabet Arcade app.js  v1.3
+/* Alphabet Arcade app.js  v1.5
    Works on iPhone/iPad (Safari, Chrome, Edge), Android (Chrome, Samsung Internet, Firefox),
    and desktop browsers. After uploading, change VERSION in sw.js so installed copies update. */
-const APP_VERSION = 'v1.3';
+const APP_VERSION = 'v1.5';
 const $ = id => document.getElementById(id);
 const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const MODES = {type:'Type the Word', pick:'Pick the Spelling'};
 const POOLS = ['all','a','e','i','o','u'];
 const MIN_RANK = 10;
+const CLIP_RATE = 0.90; // Unity gain; no EQ or consonant boost.
 const KEY = 'alphabet-arcade-v1:' + new URL('./', location.href).pathname + ':';
 const IS_APPLE_MOBILE = /iP(hone|ad|od)/.test(navigator.userAgent) ||
   (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -80,7 +81,7 @@ const Sound = (() => {
     if (!ctx) return Promise.reject(new Error('Web Audio unavailable'));
     if (buffers.has(word)) return Promise.resolve(buffers.get(word));
     if (pending.has(word)) return pending.get(word);
-    const job = fetch(`audio/${word}.mp3`)
+    const job = fetch(`Audio/${word}.mp3`).then(r => r.ok && !/text\/html/i.test(r.headers.get('content-type') || '') ? r : fetch(`audio/${word}.mp3`))
       .then(r => { if (!r.ok) throw new Error('clip missing (HTTP ' + r.status + ')'); return r.arrayBuffer(); })
       .then(decode)
       .then(buf => { buffers.set(word, buf); return buf; })
@@ -115,6 +116,7 @@ const Sound = (() => {
         if (ctx.state !== 'running') await ctx.resume();
         if (ctx.state !== 'running') throw new Error('audio engine is ' + ctx.state);
         source = ctx.createBufferSource(); source.buffer = buf;
+        source.playbackRate.value = CLIP_RATE;
         source.connect(ctx.destination); source.start(0);
         lastError = ''; return 'clip';
       } catch (e) { lastError = e && e.message ? e.message : String(e); }
@@ -141,7 +143,7 @@ function soundMessage(result) {
   return 'No sound available: ' + Sound.lastError + '. Check the volume and Bluetooth.';
 }
 async function sayCurrent() {
-  if (!match) return;
+  if (!match || match.pictureOnly) return;
   const result = await Sound.play(match.words[match.idx][0]);
   if (result !== 'stale') note('audioStatus', soundMessage(result));
 }
@@ -198,7 +200,7 @@ const pictureCheck = (() => {
   return text => {
     if (!canTest()) return text;
     const kept = split(text).filter(g => g.trim() && draws(g));
-    return kept.length ? kept.join('') : '\u{1F50A}';
+    return kept.length ? kept.join('') : ''; 
   };
 })();
 
@@ -227,7 +229,11 @@ function pressGroup(id, data, selected) {
   for (const el of $(id).querySelectorAll('button')) el.setAttribute('aria-pressed', String(el.dataset[data] === selected));
 }
 const poolLabel = p => p === 'all' ? 'All vowels mixed' : 'Short ' + p.toUpperCase();
-const poolWords = p => WORDS.filter(([w]) => p === 'all' || w[1] === p);
+const poolWords = (p, pictureOnly = $('pictureOnly').checked) => WORDS.filter(([w]) =>
+  (p === 'all' || w[1] === p) && (!pictureOnly || has(PICTURES, w)));
+// Avoid offering visually interchangeable targets together in picture-only play.
+const PICTURE_CONFLICTS = [['cup','mug'], ['cab','van'], ['pin','tag']];
+const distinctPictures = (a,b) => !PICTURE_CONFLICTS.some(pair => pair.includes(a) && pair.includes(b));
 function shuffle(items) {
   const a = [...items];
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
@@ -236,14 +242,16 @@ function shuffle(items) {
 /* Four choices: the answer plus near spellings that differ by one letter
    (look-alike or sound-alike), preferring real words; order fully shuffled. */
 function choicesFor(word) {
-  const near = shuffle(WORDS.map(([w]) => w).filter(w => w !== word && [...w].filter((c, i) => c !== word[i]).length === 1));
+  const allowed = w => !match.pictureOnly || distinctPictures(word,w);
+  const near = shuffle(WORDS.map(([w]) => w).filter(w => allowed(w) && w !== word && [...w].filter((c, i) => c !== word[i]).length === 1));
   const used = new Set([word]);
   for (const i of shuffle([0, 1, 2])) { const c = near.find(w => w[i] !== word[i] && !used.has(w)); if (c) used.add(c); }
   for (const w of near) { if (used.size === 4) break; used.add(w); }
   for (const i of shuffle([0, 1, 2])) {
     for (const letter of shuffle(i === 1 ? 'aeiou' : 'bdgfhlmnprstvz')) {
       if (used.size === 4) break;
-      used.add(word.slice(0, i) + letter + word.slice(i + 1));
+      const candidate = word.slice(0, i) + letter + word.slice(i + 1);
+      if (allowed(candidate)) used.add(candidate);
     }
   }
   return shuffle(used);
@@ -264,6 +272,7 @@ function selectGroup(id, attr, fn) {
 }
 selectGroup('modeButtons', 'mode', v => { mode = v; updateSetup(); });
 selectGroup('poolButtons', 'pool', v => { pool = v; updateSetup(true); note('setupStatus', ''); });
+on('pictureOnly', 'change', () => { updateSetup(true); note('setupStatus', ''); });
 on('count', 'input', () => note('setupStatus', ''));
 const pref = read('settings', {}) || {};
 if (has(MODES, pref.mode)) mode = pref.mode;
@@ -272,6 +281,7 @@ if (typeof pref.nickname === 'string') $('nickname').value = pref.nickname;
 if (Number.isInteger(pref.count) && pref.count > 0) $('count').value = pref.count;
 if (pref.retry === 'retry') $('retry').value = 'retry';
 if (typeof pref.pause === 'boolean') $('pause').checked = pref.pause;
+$('pictureOnly').checked = pref.pictureOnly === true;
 updateSetup(true);
 
 /* ---------- Timer ---------- */
@@ -289,15 +299,17 @@ const pace = s => (s.ms / s.count / 1000).toFixed(2) + ' sec/question';
 
 /* ---------- Game ---------- */
 function begin() {
-  Sound.unlock();
+  const pictureOnly = $('pictureOnly').checked;
+  if (!pictureOnly) Sound.unlock();
+  else Sound.stop();
   const count = readCount(), options = poolWords(pool);
   if (!Number.isInteger(count) || count < 1 || count > options.length) {
     show('setup', 'count'); note('setupStatus', `Enter a whole number from 1 to ${options.length}.`); return;
   }
-  const settings = {mode, pool, count, retry:$('retry').value, pause:$('pause').checked, nickname:$('nickname').value.trim().slice(0, 24)};
+  const settings = {mode, pool, count, pictureOnly, retry:$('retry').value, pause:$('pause').checked, nickname:$('nickname').value.trim().slice(0, 24)};
   save('settings', settings);
   match = Object.assign({}, settings, {name:settings.nickname || 'Player', words:shuffle(options).slice(0, count), idx:0,
-    tries:0, first:0, recovered:0, missed:0, bank:0, started:null, phase:'answer', wrongChoice:null});
+    tries:0, first:0, recovered:0, missed:0, bank:0, started:null, phase:'answer', wrongChoices:[], reveal:false});
   $('roundTitle').textContent = MODES[mode];
   note('setupStatus', ''); show('game', 'roundTitle');
   nextPrompt(); cancelAnimationFrame(frame); runClock();
@@ -308,16 +320,32 @@ function setPhase(phase) {
   const active = phase === 'answer';
   $('answer').readOnly = !active; $('check').disabled = !active;
   for (const b of $('choices').querySelectorAll('button')) {
-    b.disabled = !active || b.dataset.word === match.wrongChoice;
-    b.classList.toggle('miss-choice', b.dataset.word === match.wrongChoice);
+    const wrong = match.wrongChoices.includes(b.dataset.word);
+    const correct = match.reveal && b.dataset.word === match.words[match.idx][0];
+    b.disabled = !active || wrong;
+    b.classList.toggle('miss-choice', wrong);
+    b.classList.toggle('correct-choice', correct);
+    b.setAttribute('aria-label', b.dataset.word + (correct ? ', correct answer' : wrong ? ', incorrect' : ''));
   }
   $('continue').hidden = active;
   $('continue').textContent = phase === 'retry' ? 'Try Again' : match.idx + 1 === match.count ? 'See Results' : 'Next Word';
 }
 function nextPrompt() {
   const [word, picture] = match.words[match.idx];
-  match.tries = 0; match.wrongChoice = null;
-  $('prompt').textContent = pictureCheck(picture);
+  match.tries = 0; match.wrongChoices = []; match.reveal = false;
+  const prompt = $('prompt');
+  const path = PICTURES[word];
+  if (path) {
+    const image = document.createElement('img');
+    image.alt = ''; image.src = path;
+    image.addEventListener('error', () => {
+      if (prompt.contains(image)) prompt.textContent = match.pictureOnly ? 'Picture unavailable' : (pictureCheck(picture) || '');
+    });
+    prompt.replaceChildren(image);
+  } else prompt.textContent = pictureCheck(picture);
+  prompt.hidden = !path && !prompt.textContent;
+  $('hear').hidden = match.pictureOnly;
+  note('audioStatus', '');
   $('progress').textContent = `${match.idx + 1} / ${match.count}`;
   drawScore(); $('answer').value = '';
   $('typeForm').hidden = match.mode !== 'type'; $('choices').hidden = match.mode !== 'pick';
@@ -327,8 +355,10 @@ function nextPrompt() {
   }
   $('feedback').className = ''; $('feedback').textContent = '';
   setPhase('answer'); resume(); drawTime();
-  sayCurrent();
-  Sound.preload(match.words.slice(match.idx + 1, match.idx + 3).map(w => w[0]));
+  if (!match.pictureOnly) {
+    sayCurrent();
+    Sound.preload(match.words.slice(match.idx + 1, match.idx + 3).map(w => w[0]));
+  }
 }
 function answer(value) {
   if (!match || match.phase !== 'answer') return;
@@ -337,23 +367,24 @@ function answer(value) {
   if (guess === word) {
     if (match.tries === 0) match.first++; else match.recovered++;
     fb.className = 'right'; fb.textContent = match.tries ? 'Correct on the retry!' : 'Correct!';
+    match.reveal = true;
     freeze(); setPhase('next'); drawScore();
   } else {
-    match.tries++; match.wrongChoice = guess;
+    match.tries++; match.wrongChoices.push(guess);
     if (match.pause) freeze();
     fb.className = 'wrong';
-    if (match.retry === 'retry' && match.tries === 1) { fb.textContent = 'Not quite. Listen again or try once more.'; setPhase('retry'); }
-    else { match.missed++; fb.textContent = `The correct spelling is ${word}.`; setPhase('next'); }
+    if (match.retry === 'retry' && match.tries === 1) { fb.textContent = 'Not quite. Try once more.'; setPhase('retry'); }
+    else { match.missed++; match.reveal = true; fb.textContent = `The correct spelling is ${word}.`; setPhase('next'); }
   }
   drawTime(); focusQuiet($('continue'));
 }
 on('start', 'click', begin); on('again', 'click', begin);
 on('hear', 'click', () => { Sound.unlock(); sayCurrent(); });
-on('typeForm', 'submit', e => { e.preventDefault(); Sound.unlock(); answer($('answer').value); });
-selectGroup('choices', 'word', v => { Sound.unlock(); answer(v); });
+on('typeForm', 'submit', e => { e.preventDefault(); answer($('answer').value); });
+selectGroup('choices', 'word', answer);
 on('continue', 'click', () => {
   if (!match) return;
-  Sound.unlock();
+  if (!match.pictureOnly) Sound.unlock();
   if (match.phase === 'retry') {
     $('answer').value = ''; $('feedback').textContent = ''; setPhase('answer'); resume();
     if (match.mode === 'type') focusQuiet($('answer'));
@@ -383,8 +414,8 @@ function scores() {
 }
 function finish() {
   freeze(); Sound.stop(); cancelAnimationFrame(frame);
-  const {name, mode, pool, count, retry, pause, first, recovered, missed, bank:ms} = match;
-  const s = {name, mode, pool, count, retry, pause, first, recovered, missed, ms, date:Date.now()};
+  const {name, mode, pool, count, pictureOnly, retry, pause, first, recovered, missed, bank:ms} = match;
+  const s = {name, mode, pool, count, pictureOnly, retry, pause, first, recovered, missed, ms, date:Date.now()};
   const ranked = count >= MIN_RANK;
   const persisted = ranked && save('scores', [...scores(), s]);
   const lines = [`${accuracy(s)} first-try accuracy`, `${first} first try / ${recovered} on retry / ${missed} missed`,
@@ -395,7 +426,7 @@ function finish() {
 }
 const ruleKey = s => `${s.retry}:${s.pause ? 1 : 0}`;
 function rankedScores() {
-  return scores().filter(s => s.mode === boardMode && ruleKey(s) === $('boardRules').value)
+  return scores().filter(s => s.mode === boardMode && !!s.pictureOnly === $('boardPictures').checked && ruleKey(s) === $('boardRules').value)
     .sort((a, b) => b.first * a.count - a.first * b.count || a.ms / a.count - b.ms / b.count || b.count - a.count || a.date - b.date).slice(0, 20);
 }
 const rowText = (s, i) => `#${i + 1} ${s.name} | ${accuracy(s)} | ${pace(s)}`;
@@ -413,12 +444,14 @@ function openBoard(from) {
   returnTo = from;
   const src = from === 'results' && match ? match : {mode, retry:$('retry').value, pause:$('pause').checked};
   boardMode = src.mode; $('boardRules').value = ruleKey(src);
+  $('boardPictures').checked = from === 'results' && match ? match.pictureOnly : $('pictureOnly').checked;
   note('boardMessage', ''); renderBoard(); show('leaderboard', 'boardTitle');
 }
 on('openBoard', 'click', () => openBoard('setup')); on('resultBoard', 'click', () => openBoard('results'));
 on('closeBoard', 'click', () => show(returnTo, returnTo === 'setup' ? 'openBoard' : 'resultBoard'));
 selectGroup('boardTabs', 'mode', v => { boardMode = v; renderBoard(); });
 on('boardRules', 'change', renderBoard);
+on('boardPictures', 'change', renderBoard);
 on('clearBoard', 'click', () => {
   if (!confirm('Clear all Alphabet Arcade scores on this device? This cannot be undone.')) return;
   const ok = save('scores', []); renderBoard();
@@ -430,7 +463,7 @@ on('saveBoard', 'click', () => {
   const c = canvas.getContext('2d'); if (!c) { note('boardMessage', 'Picture export is unavailable.'); return; }
   c.fillStyle = '#13182a'; c.fillRect(0, 0, canvas.width, canvas.height);
   c.fillStyle = '#fafbff'; c.font = 'bold 34px system-ui, sans-serif'; c.fillText('Alphabet Arcade Leaderboard', 30, 52);
-  c.font = '22px system-ui, sans-serif'; c.fillText(`${MODES[boardMode]} | ${$('boardRules').selectedOptions[0].text}`, 30, 91, 940);
+  c.font = '22px system-ui, sans-serif'; c.fillText(`${MODES[boardMode]} | ${$('boardPictures').checked ? 'Pictures only' : 'With audio'} | ${$('boardRules').selectedOptions[0].text}`, 30, 91, 940);
   list.forEach((s, i) => {
     const y = 114 + i * 78;
     c.fillStyle = '#202939'; c.fillRect(28, y, 944, 70);
