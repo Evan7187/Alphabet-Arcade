@@ -1,3 +1,13 @@
+# Alphabet Arcade v1.5
+
+Upload app.js, index.html, style.css, sw.js, words.js, Pictures/, and this README to the current repository root. Leave your existing Audio/ and Icons/ folders and manifest.webmanifest in place. The update also supports lowercase audio/ and icons/. Reload online before testing in Airplane Mode. No leaderboard data is erased by this update; keep the same published URL.
+
+Pictures only has 21 bundled clues and no playback in either mode. The full word bank remains available with sound. Ranked picture-only scores are shown by checking Pictures-only scores.
+
+The app plays existing recorded clips at 0.90x with no added amplification or EQ. Web Audio playback-rate adjustment also slightly lowers pitch. The app cannot undo processing in an existing MP3. If using the earlier already-slowed audio bundle and the pace is too slow, set CLIP_RATE in app.js to 1.0 and bump the cache version in sw.js.
+
+Visual in this file was generated with Microsoft Copilot. Cup, mug, fan, and sun illustrations were generated with Microsoft Copilot. Other bundled pictograms are adapted from Font Awesome Free, by Fonticons, Inc. (CC BY 4.0); see Pictures/FONT-AWESOME-LICENSE.txt.
+
 # Alphabet Arcade v1.3
 
 Changes from v1.2:
